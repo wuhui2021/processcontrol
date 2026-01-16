@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>进程控制 - 设置向导</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Microsoft YaHei', 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .container {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 900px;
+            width: 90%;
+            max-height: 90vh;
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .content {
+            padding: 30px;
+            max-height: calc(90vh - 140px);
+            overflow-y: auto;
+        }
+
+        .wizard-step {
+            display: none;
+        }
+
+        .wizard-step.active {
+            display: block;
+        }
+
+        .step-title {
+            font-size: 20px;
+            color: #333;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+        }
+
+        .step-number {
+            width: 32px;
+            height: 32px;
+            background: #667eea;
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 12px;
+            font-weight: bold;
+        }
+
+        .process-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .process-card {
+            border: 2px solid #e0e0e0;
+            border-radius: 12px;
+            padding: 15px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .process-card:hover {
+            border-color: #667eea;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.2);
+        }
+
+        .process-card.selected {
+            border-color: #667eea;
+            background: #f0f3ff;
+        }
+
+        .process-header {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        .process-icon {
+            width: 40px;
+            height: 40px;
+            background: #f0f0f0;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 12px;
+            font-size: 20px;
+        }
+
+        .process-info {
+            flex: 1;
+        }
+
+        .process-name {
+            font-weight: bold;
+            color: #333;
+            font-size: 14px;
+        }
+
+        .process-category {
+            font-size: 12px;
+            color: #666;
+            margin-top: 2px;
+        }
+
+        .process-category.browser { color: #4285f4; }
+        .process-category.game { color: #ea4335; }
+        .process-category.usersoftware { color: #34a853; }
+        .process-category.system { color: #666; }
+
+        .process-action {
+            margin-top: 10px;
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .action-btn {
+            padding: 6px 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            background: white;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.2s;
+        }
+
+        .action-btn:hover {
+            border-color: #667eea;
+        }
+
+        .action-btn.active {
+            background: #667eea;
+            color: white;
+            border-color: #667eea;
+        }
+
+        .action-btn.block.active { background: #ea4335; border-color: #ea4335; }
+        .action-btn.limit.active { background: #fbbc04; border-color: #fbbc04; color: #333; }
+        .action-btn.allow.active { background: #34a853; border-color: #34a853; }
+
+        .category-filter {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .filter-btn {
+            padding: 10px 20px;
+            border: 2px solid #e0e0e0;
+            border-radius: 25px;
+            background: white;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-size: 14px;
+        }
+
+        .filter-btn:hover {
+            border-color: #667eea;
+        }
+
+        .filter-btn.active {
+            background: #667eea;
+            color: white;
+            border-color: #667eea;
+        }
+
+        .select-all-bar {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .select-all-bar span {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .buttons {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #e0e0e0;
+        }
+
+        .btn {
+            padding: 12px 30px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 500;
+        }
+
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-secondary {
+            background: #e0e0e0;
+            color: #333;
+        }
+
+        .btn-secondary:hover {
+            background: #d0d0d0;
+        }
+
+        .progress-bar {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+            margin-bottom: 30px;
+        }
+
+        .progress-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #e0e0e0;
+        }
+
+        .progress-dot.active {
+            background: #667eea;
+        }
+
+        .progress-dot.completed {
+            background: #34a853;
+        }
+
+        .summary-card {
+            background: #f8f9fa;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 15px;
+        }
+
+        .summary-card h3 {
+            font-size: 16px;
+            color: #333;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+        }
+
+        .summary-card h3::before {
+            content: '';
+            width: 4px;
+            height: 18px;
+            background: #667eea;
+            border-radius: 2px;
+            margin-right: 10px;
+        }
+
+        .summary-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .summary-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 15px;
+            background: white;
+            border-radius: 8px;
+        }
+
+        .summary-item-name {
+            font-size: 14px;
+            color: #333;
+        }
+
+        .summary-item-action {
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .summary-item-action.block { background: #fee; color: #c00; }
+        .summary-item-action.limit { background: #fe9; color: #960; }
+        .summary-item-action.allow { background: #efe; color: #090; }
+
+        .time-limit-config {
+            display: none;
+            margin-top: 10px;
+        }
+
+        .time-limit-config.show {
+            display: block;
+        }
+
+        .time-input-group {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .time-input {
+            width: 80px;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            text-align: center;
+        }
+
+        .checkbox-wrapper {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .checkbox-wrapper input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+        }
+
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .error-message {
+            background: #fee;
+            color: #c00;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>进程控制设置向导</h1>
+            <p>选择要管理的程序并设置访问规则</p>
+        </div>
+
+        <div class="content">
+            <!-- Step 1: Loading -->
+            <div id="step-loading" class="wizard-step active">
+                <div class="loading">
+                    <div class="spinner"></div>
+                    <p>正在扫描系统进程...</p>
+                </div>
+            </div>
+
+            <!-- Step 2: Process Selection -->
+            <div id="step-processes" class="wizard-step">
+                <div class="progress-bar">
+                    <div class="progress-dot active"></div>
+                    <div class="progress-dot"></div>
+                    <div class="progress-dot"></div>
+                </div>
+
+                <div class="step-title">
+                    <div class="step-number">1</div>
+                    选择要管理的程序
+                </div>
+
+                <div class="category-filter">
+                    <button class="filter-btn active" data-category="all">全部</button>
+                    <button class="filter-btn" data-category="browser">浏览器</button>
+                    <button class="filter-btn" data-category="game">游戏</button>
+                    <button class="filter-btn" data-category="usersoftware">用户软件</button>
+                    <button class="filter-btn" data-category="system">系统进程</button>
+                </div>
+
+                <div class="select-all-bar">
+                    <div class="checkbox-wrapper">
+                        <input type="checkbox" id="select-all-non-system">
+                        <label for="select-all-non-system">全选非系统进程</label>
+                    </div>
+                    <span id="selected-count">已选择: 0 个程序</span>
+                </div>
+
+                <div class="process-grid" id="process-grid">
+                    <!-- Process cards will be inserted here -->
+                </div>
+
+                <div class="buttons">
+                    <button class="btn btn-secondary" onclick="skipSetup()">跳过设置</button>
+                    <button class="btn btn-primary" onclick="goToSummary()">下一步: 查看摘要</button>
+                </div>
+            </div>
+
+            <!-- Step 3: Summary -->
+            <div id="step-summary" class="wizard-step">
+                <div class="progress-bar">
+                    <div class="progress-dot completed"></div>
+                    <div class="progress-dot active"></div>
+                    <div class="progress-dot"></div>
+                </div>
+
+                <div class="step-title">
+                    <div class="step-number">2</div>
+                    确认规则设置
+                </div>
+
+                <div class="summary-card">
+                    <h3>禁用的程序</h3>
+                    <div class="summary-list" id="summary-blocked">
+                        <p style="color: #999; font-size: 14px;">没有禁用的程序</p>
+                    </div>
+                </div>
+
+                <div class="summary-card">
+                    <h3>时间限制的程序</h3>
+                    <div class="summary-list" id="summary-limited">
+                        <p style="color: #999; font-size: 14px;">没有时间限制的程序</p>
+                    </div>
+                </div>
+
+                <div class="summary-card">
+                    <h3>允许的程序</h3>
+                    <div class="summary-list" id="summary-allowed">
+                        <p style="color: #999; font-size: 14px;">没有显式允许的程序</p>
+                    </div>
+                </div>
+
+                <div class="buttons">
+                    <button class="btn btn-secondary" onclick="goToProcesses()">上一步</button>
+                    <button class="btn btn-primary" onclick="completeSetup()">完成设置</button>
+                </div>
+            </div>
+
+            <!-- Step 4: Complete -->
+            <div id="step-complete" class="wizard-step">
+                <div class="progress-bar">
+                    <div class="progress-dot completed"></div>
+                    <div class="progress-dot completed"></div>
+                    <div class="progress-dot completed"></div>
+                </div>
+
+                <div style="text-align: center; padding: 40px;">
+                    <div style="font-size: 60px; margin-bottom: 20px;">✓</div>
+                    <h2 style="color: #333; margin-bottom: 10px;">设置完成！</h2>
+                    <p style="color: #666; margin-bottom: 30px;">
+                        进程控制规则已成功配置。<br>
+                        您可以随时通过主界面修改这些规则。
+                    </p>
+                    <button class="btn btn-primary" onclick="goToMain()">进入主界面</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global state
+        let allProcesses = [];
+        let selectedProcesses = new Map();
+
+        // Tauri invoke wrapper
+        async function invoke(cmd, args = {}) {
+            if (window.__TAURI__) {
+                return await window.__TAURI__.invoke(cmd, args);
+            }
+            // For development without Tauri
+            console.log('Invoke:', cmd, args);
+            return null;
+        }
+
+        // Initialize
+        async function init() {
+            try {
+                // Check if setup is needed
+                const needsSetup = await invoke('check_first_run');
+                if (!needsSetup) {
+                    window.location.href = 'main.html';
+                    return;
+                }
+
+                // Load categorized processes
+                const processes = await invoke('get_categorized_processes');
+                allProcesses = processes || [];
+                renderProcesses('all');
+            } catch (error) {
+                console.error('Failed to load processes:', error);
+                showError('加载进程列表失败，请确保服务正在运行');
+            }
+        }
+
+        // Render process cards
+        function renderProcesses(category) {
+            const grid = document.getElementById('process-grid');
+            grid.innerHTML = '';
+
+            let filtered = allProcesses;
+            if (category !== 'all') {
+                filtered = allProcesses.filter(p => {
+                    const cat = p.category.toLowerCase();
+                    return cat === category;
+                });
+            }
+
+            filtered.forEach(process => {
+                const card = createProcessCard(process);
+                grid.appendChild(card);
+            });
+        }
+
+        // Create process card
+        function createProcessCard(process) {
+            const card = document.createElement('div');
+            card.className = 'process-card';
+            card.dataset.pid = process.pid;
+
+            const isSelected = selectedProcesses.has(process.pid);
+            if (isSelected) card.classList.add('selected');
+
+            const categoryClass = process.category.toLowerCase();
+            const icon = getCategoryIcon(process.category);
+
+            card.innerHTML = `
+                <div class="process-header">
+                    <div class="process-icon">${icon}</div>
+                    <div class="process-info">
+                        <div class="process-name">${process.name}</div>
+                        <div class="process-category ${categoryClass}">${process.category_name}</div>
+                    </div>
+                </div>
+                <div class="process-action">
+                    <button class="action-btn block" onclick="selectAction(event, ${process.pid}, 'block')">禁止</button>
+                    <button class="action-btn limit" onclick="selectAction(event, ${process.pid}, 'limit')">限时</button>
+                    <button class="action-btn allow" onclick="selectAction(event, ${process.pid}, 'allow')">允许</button>
+                </div>
+                <div class="time-limit-config" id="time-config-${process.pid}">
+                    <div class="time-input-group">
+                        <label>每天限制:</label>
+                        <input type="number" class="time-input" id="hours-${process.pid}" value="2" min="0" max="23">
+                        <span>小时</span>
+                        <input type="number" class="time-input" id="minutes-${process.pid}" value="0" min="0" max="59">
+                        <span>分钟</span>
+                    </div>
+                </div>
+            `;
+
+            if (isSelected) {
+                const sel = selectedProcesses.get(process.pid);
+                const btn = card.querySelector(`.action-btn.${sel.action}`);
+                if (btn) btn.classList.add('active');
+                if (sel.action === 'limit') {
+                    card.querySelector('.time-limit-config').classList.add('show');
+                }
+            }
+
+            return card;
+        }
+
+        // Get category icon
+        function getCategoryIcon(category) {
+            const icons = {
+                'Browser': '🌐',
+                'Game': '🎮',
+                'UserSoftware': '📦',
+                'System': '⚙️',
+                'Unknown': '❓'
+            };
+            return icons[category] || '📄';
+        }
+
+        // Select action
+        function selectAction(event, pid, action) {
+            event.stopPropagation();
+
+            // Remove active from all buttons in this card
+            const card = event.target.closest('.process-card');
+            card.querySelectorAll('.action-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+
+            // Show/hide time limit config
+            const timeConfig = card.querySelector('.time-limit-config');
+            if (action === 'limit') {
+                timeConfig.classList.add('show');
+            } else {
+                timeConfig.classList.remove('show');
+            }
+
+            // Save selection
+            selectedProcesses.set(pid, {
+                action: action,
+                timeLimit: action === 'limit' ? getTimeLimit(pid) : null
+            });
+
+            card.classList.add('selected');
+            updateSelectedCount();
+        }
+
+        // Get time limit in seconds
+        function getTimeLimit(pid) {
+            const hours = parseInt(document.getElementById(`hours-${pid}`).value) || 0;
+            const minutes = parseInt(document.getElementById(`minutes-${pid}`).value) || 0;
+            return hours * 3600 + minutes * 60;
+        }
+
+        // Update selected count
+        function updateSelectedCount() {
+            document.getElementById('selected-count').textContent =
+                `已选择: ${selectedProcesses.size} 个程序`;
+        }
+
+        // Category filter
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                renderProcesses(btn.dataset.category);
+            });
+        });
+
+        // Select all non-system processes
+        document.getElementById('select-all-non-system').addEventListener('change', (e) => {
+            const checked = e.target.checked;
+            document.querySelectorAll('.process-card').forEach(card => {
+                const cat = card.querySelector('.process-category');
+                if (!cat.classList.contains('system')) {
+                    const pid = parseInt(card.dataset.pid);
+                    if (checked) {
+                        selectAction({ target: card.querySelector('.action-btn.limit'), stopPropagation: () => {} }, pid, 'limit');
+                    } else {
+                        selectedProcesses.delete(pid);
+                        card.classList.remove('selected');
+                        card.querySelectorAll('.action-btn').forEach(btn => btn.classList.remove('active'));
+                        card.querySelector('.time-limit-config').classList.remove('show');
+                    }
+                }
+            });
+            updateSelectedCount();
+        });
+
+        // Navigation
+        function showStep(stepId) {
+            document.querySelectorAll('.wizard-step').forEach(s => s.classList.remove('active'));
+            document.getElementById(stepId).classList.add('active');
+        }
+
+        function goToProcesses() {
+            showStep('step-processes');
+        }
+
+        function goToSummary() {
+            renderSummary();
+            showStep('step-summary');
+        }
+
+        function renderSummary() {
+            const blocked = [];
+            const limited = [];
+            const allowed = [];
+
+            selectedProcesses.forEach((config, pid) => {
+                const process = allProcesses.find(p => p.pid === pid);
+                if (!process) return;
+
+                const item = { name: process.name, config };
+                if (config.action === 'block') blocked.push(item);
+                else if (config.action === 'limit') limited.push(item);
+                else allowed.push(item);
+            });
+
+            renderSummaryList('summary-blocked', blocked, 'block');
+            renderSummaryList('summary-limited', limited, 'limit');
+            renderSummaryList('summary-allowed', allowed, 'allow');
+        }
+
+        function renderSummaryList(containerId, items, action) {
+            const container = document.getElementById(containerId);
+            if (items.length === 0) {
+                container.innerHTML = '<p style="color: #999; font-size: 14px;">无</p>';
+                return;
+            }
+
+            container.innerHTML = items.map(item => {
+                let text = item.action;
+                if (action === 'limit') {
+                    const hours = Math.floor(item.config.timeLimit / 3600);
+                    const mins = Math.floor((item.config.timeLimit % 3600) / 60);
+                    text = `限制 ${hours}小时 ${mins}分钟`;
+                }
+                return `
+                    <div class="summary-item">
+                        <span class="summary-item-name">${item.name}</span>
+                        <span class="summary-item-action ${action}">${text}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function completeSetup() {
+            try {
+                // Create rules for selected processes
+                for (const [pid, config] of selectedProcesses) {
+                    const process = allProcesses.find(p => p.pid === pid);
+                    if (!process) continue;
+
+                    const rule = {
+                        id: crypto.randomUUID(),
+                        name: `${process.name} - ${config.action}`,
+                        description: `首次运行设置创建的规则`,
+                        enabled: true,
+                        match_type: 'Exact',
+                        process_name: process.name,
+                        executable_path: process.executable_path,
+                        action: config.action === 'limit' ? 'time_limit' : config.action,
+                        time_limit_seconds: config.timeLimit,
+                        time_windows: [],
+                        created_at: new Date().toISOString(),
+                        updated_at: new Date().toISOString(),
+                        created_by: 'setup_wizard'
+                    };
+
+                    await invoke('add_rule', { rule });
+                }
+
+                await invoke('complete_first_run');
+                showStep('step-complete');
+            } catch (error) {
+                console.error('Failed to complete setup:', error);
+                showError('完成设置失败: ' + error);
+            }
+        }
+
+        async function skipSetup() {
+            try {
+                await invoke('complete_first_run');
+                window.location.href = 'main.html';
+            } catch (error) {
+                console.error('Failed to skip setup:', error);
+            }
+        }
+
+        function goToMain() {
+            window.location.href = 'main.html';
+        }
+
+        function showError(message) {
+            const content = document.querySelector('.content');
+            const existing = content.querySelector('.error-message');
+            if (existing) existing.remove();
+
+            const error = document.createElement('div');
+            error.className = 'error-message';
+            error.textContent = message;
+            content.insertBefore(error, content.firstChild);
+        }
+
+        // Start
+        init();
+    </script>
+</body>
+</html>

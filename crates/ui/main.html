@@ -1,0 +1,1208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>进程控制 - 主界面</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Microsoft YaHei', 'Segoe UI', sans-serif;
+            background: #f5f7fa;
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* Sidebar */
+        .sidebar {
+            width: 240px;
+            background: linear-gradient(180deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .sidebar-header {
+            padding: 20px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .sidebar-header h1 {
+            font-size: 20px;
+            font-weight: bold;
+        }
+
+        .sidebar-header p {
+            font-size: 12px;
+            opacity: 0.7;
+            margin-top: 5px;
+        }
+
+        .nav-menu {
+            flex: 1;
+            padding: 20px 0;
+        }
+
+        .nav-item {
+            padding: 15px 20px;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            opacity: 0.7;
+        }
+
+        .nav-item:hover, .nav-item.active {
+            background: rgba(255,255,255,0.1);
+            opacity: 1;
+        }
+
+        .nav-item.active {
+            border-left: 4px solid white;
+        }
+
+        .nav-icon {
+            font-size: 20px;
+        }
+
+        /* Main Content */
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .header {
+            background: white;
+            padding: 15px 30px;
+            border-bottom: 1px solid #e0e0e0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h2 {
+            font-size: 18px;
+            color: #333;
+        }
+
+        .header-right {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+
+        .status-badge {
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .status-badge.active {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .status-badge.inactive {
+            background: #ffebee;
+            color: #c62828;
+        }
+
+        .content-area {
+            flex: 1;
+            padding: 30px;
+            overflow-y: auto;
+        }
+
+        .page {
+            display: none;
+        }
+
+        .page.active {
+            display: block;
+        }
+
+        /* Cards */
+        .card {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .card-title {
+            font-size: 16px;
+            font-weight: bold;
+            color: #333;
+        }
+
+        /* Stats Grid */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .stat-card {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .stat-icon {
+            width: 50px;
+            height: 50px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+        }
+
+        .stat-icon.blue { background: #e3f2fd; }
+        .stat-icon.green { background: #e8f5e9; }
+        .stat-icon.orange { background: #fff3e0; }
+        .stat-icon.red { background: #ffebee; }
+
+        .stat-info h3 {
+            font-size: 24px;
+            color: #333;
+        }
+
+        .stat-info p {
+            font-size: 12px;
+            color: #666;
+        }
+
+        /* Rules List */
+        .rules-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .rules-table th {
+            text-align: left;
+            padding: 12px;
+            border-bottom: 2px solid #e0e0e0;
+            color: #666;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .rules-table td {
+            padding: 12px;
+            border-bottom: 1px solid #f0f0f0;
+        }
+
+        .rules-table tr:hover {
+            background: #f9f9f9;
+        }
+
+        .rule-name {
+            font-weight: 500;
+            color: #333;
+        }
+
+        .rule-process {
+            font-size: 12px;
+            color: #666;
+        }
+
+        .rule-action {
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .rule-action.block { background: #fee; color: #c00; }
+        .rule-action.limit { background: #fe9; color: #960; }
+        .rule-action.allow { background: #efe; color: #090; }
+
+        .rule-enabled {
+            width: 40px;
+            height: 20px;
+            background: #e0e0e0;
+            border-radius: 10px;
+            position: relative;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .rule-enabled.on {
+            background: #667eea;
+        }
+
+        .rule-enabled::after {
+            content: '';
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            background: white;
+            border-radius: 50%;
+            top: 2px;
+            left: 2px;
+            transition: all 0.3s;
+        }
+
+        .rule-enabled.on::after {
+            left: 22px;
+        }
+
+        .btn-icon {
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 16px;
+            padding: 5px;
+            opacity: 0.5;
+            transition: opacity 0.3s;
+        }
+
+        .btn-icon:hover {
+            opacity: 1;
+        }
+
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 500;
+        }
+
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #5568d3;
+        }
+
+        .btn-danger {
+            background: #ef5350;
+            color: white;
+        }
+
+        .btn-danger:hover {
+            background: #e53935;
+        }
+
+        .btn-secondary {
+            background: #e0e0e0;
+            color: #333;
+        }
+
+        .btn-secondary:hover {
+            background: #d0d0d0;
+        }
+
+        /* Process List */
+        .process-list {
+            display: grid;
+            gap: 10px;
+        }
+
+        .process-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 8px;
+        }
+
+        .process-item-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .process-item-icon {
+            width: 40px;
+            height: 40px;
+            background: white;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+        }
+
+        .process-item-info h4 {
+            font-size: 14px;
+            color: #333;
+        }
+
+        .process-item-info p {
+            font-size: 12px;
+            color: #666;
+        }
+
+        /* Modal */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+
+        .modal-overlay.show {
+            display: flex;
+        }
+
+        .modal {
+            background: white;
+            border-radius: 12px;
+            max-width: 500px;
+            width: 90%;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        .modal-header {
+            padding: 20px;
+            border-bottom: 1px solid #e0e0e0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .modal-title {
+            font-size: 18px;
+            font-weight: bold;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            font-size: 24px;
+            cursor: pointer;
+            color: #999;
+        }
+
+        .modal-body {
+            padding: 20px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 14px;
+            color: #333;
+            font-weight: 500;
+        }
+
+        .form-input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+
+        .form-input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .form-select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 14px;
+            background: white;
+        }
+
+        .modal-footer {
+            padding: 20px;
+            border-top: 1px solid #e0e0e0;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+
+        /* Filter Bar */
+        .filter-bar {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .filter-input {
+            flex: 1;
+            min-width: 200px;
+            padding: 10px 15px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+
+        .filter-select {
+            padding: 10px 15px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 14px;
+            background: white;
+        }
+
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+        }
+
+        .empty-state-icon {
+            font-size: 60px;
+            opacity: 0.3;
+            margin-bottom: 20px;
+        }
+
+        .empty-state h3 {
+            font-size: 18px;
+            color: #666;
+            margin-bottom: 10px;
+        }
+
+        .empty-state p {
+            font-size: 14px;
+            color: #999;
+        }
+    </style>
+</head>
+<body>
+    <!-- Sidebar -->
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <h1>进程控制</h1>
+            <p>Process Control</p>
+        </div>
+        <div class="nav-menu">
+            <div class="nav-item active" data-page="dashboard">
+                <span class="nav-icon">📊</span>
+                <span>控制面板</span>
+            </div>
+            <div class="nav-item" data-page="rules">
+                <span class="nav-icon">📋</span>
+                <span>规则管理</span>
+            </div>
+            <div class="nav-item" data-page="processes">
+                <span class="nav-icon">🔍</span>
+                <span>进程监控</span>
+            </div>
+            <div class="nav-item" data-page="logs">
+                <span class="nav-icon">📝</span>
+                <span>访问日志</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <div class="main-content">
+        <div class="header">
+            <h2 id="page-title">控制面板</h2>
+            <div class="header-right">
+                <span class="status-badge active" id="service-status">● 服务运行中</span>
+                <span id="user-info" style="color: #666; font-size: 14px;">管理员</span>
+            </div>
+        </div>
+
+        <div class="content-area">
+            <!-- Dashboard Page -->
+            <div id="page-dashboard" class="page active">
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-icon blue">📋</div>
+                        <div class="stat-info">
+                            <h3 id="stat-rules">0</h3>
+                            <p>活动规则</p>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon green">✓</div>
+                        <div class="stat-info">
+                            <h3 id="stat-allowed">0</h3>
+                            <p>今日允许</p>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon orange">⏱</div>
+                        <div class="stat-info">
+                            <h3 id="stat-limited">0</h3>
+                            <p>时间限制</p>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon red">✕</div>
+                        <div class="stat-info">
+                            <h3 id="stat-blocked">0</h3>
+                            <p>今日拦截</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <span class="card-title">最近活动</span>
+                    </div>
+                    <div id="recent-activity" class="process-list">
+                        <!-- Activity items will be inserted here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Rules Page -->
+            <div id="page-rules" class="page">
+                <div class="card">
+                    <div class="card-header">
+                        <span class="card-title">控制规则</span>
+                        <button class="btn btn-primary" onclick="showAddRuleModal()">+ 添加规则</button>
+                    </div>
+
+                    <div class="filter-bar">
+                        <input type="text" class="filter-input" placeholder="搜索规则..." id="rule-search">
+                        <select class="filter-select" id="rule-type-filter">
+                            <option value="all">全部类型</option>
+                            <option value="block">禁止</option>
+                            <option value="limit">限时</option>
+                            <option value="allow">允许</option>
+                        </select>
+                        <select class="filter-select" id="rule-status-filter">
+                            <option value="all">全部状态</option>
+                            <option value="enabled">已启用</option>
+                            <option value="disabled">已禁用</option>
+                        </select>
+                    </div>
+
+                    <table class="rules-table">
+                        <thead>
+                            <tr>
+                                <th>规则名称</th>
+                                <th>程序</th>
+                                <th>类型</th>
+                                <th>操作</th>
+                                <th>状态</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="rules-table-body">
+                            <!-- Rules will be inserted here -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Processes Page -->
+            <div id="page-processes" class="page">
+                <div class="card">
+                    <div class="card-header">
+                        <span class="card-title">运行中的进程</span>
+                        <button class="btn btn-primary" onclick="refreshProcesses()">刷新</button>
+                    </div>
+
+                    <div class="filter-bar">
+                        <input type="text" class="filter-input" placeholder="搜索进程..." id="process-search">
+                        <select class="filter-select" id="process-category-filter">
+                            <option value="all">全部类别</option>
+                            <option value="browser">浏览器</option>
+                            <option value="game">游戏</option>
+                            <option value="usersoftware">用户软件</option>
+                            <option value="system">系统进程</option>
+                        </select>
+                    </div>
+
+                    <div class="process-list" id="process-list">
+                        <!-- Processes will be inserted here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Logs Page -->
+            <div id="page-logs" class="page">
+                <div class="card">
+                    <div class="card-header">
+                        <span class="card-title">访问日志</span>
+                        <button class="btn btn-secondary" onclick="refreshLogs()">刷新</button>
+                    </div>
+
+                    <table class="rules-table">
+                        <thead>
+                            <tr>
+                                <th>时间</th>
+                                <th>程序</th>
+                                <th>操作</th>
+                                <th>原因</th>
+                            </tr>
+                        </thead>
+                        <tbody id="logs-table-body">
+                            <!-- Logs will be inserted here -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add/Edit Rule Modal -->
+    <div class="modal-overlay" id="rule-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <span class="modal-title" id="modal-title">添加规则</span>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label">规则名称</label>
+                    <input type="text" class="form-input" id="rule-name" placeholder="例如：禁止游戏">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">程序名称</label>
+                    <input type="text" class="form-input" id="rule-process" placeholder="例如：game.exe">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">执行路径（可选）</label>
+                    <input type="text" class="form-input" id="rule-path" placeholder="例如：C:\Games\game.exe">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">操作</label>
+                    <select class="form-select" id="rule-action" onchange="toggleTimeLimit()">
+                        <option value="block">禁止</option>
+                        <option value="allow">允许</option>
+                        <option value="time_limit">时间限制</option>
+                    </select>
+                </div>
+                <div class="form-group" id="time-limit-group" style="display: none;">
+                    <label class="form-label">每天限制时间</label>
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <input type="number" class="form-input" id="rule-hours" value="2" min="0" max="23" style="width: 80px;">
+                        <span>小时</span>
+                        <input type="number" class="form-input" id="rule-minutes" value="0" min="0" max="59" style="width: 80px;">
+                        <span>分钟</span>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+                <button class="btn btn-primary" onclick="saveRule()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global state
+        let currentPage = 'dashboard';
+        let rules = [];
+        let processes = [];
+        let logs = [];
+        let editingRuleId = null;
+
+        // Tauri invoke wrapper
+        async function invoke(cmd, args = {}) {
+            if (window.__TAURI__) {
+                return await window.__TAURI__.invoke(cmd, args);
+            }
+            console.log('Invoke:', cmd, args);
+            return null;
+        }
+
+        // Initialize
+        async function init() {
+            // Check authentication and setup
+            try {
+                const needsSetup = await invoke('check_first_run');
+                if (needsSetup) {
+                    window.location.href = 'index.html';
+                    return;
+                }
+            } catch (e) {
+                // Service might not be running, continue anyway
+            }
+
+            // Load data
+            await loadDashboard();
+            await loadRules();
+            await loadProcesses();
+            await loadLogs();
+        }
+
+        // Navigation
+        document.querySelectorAll('.nav-item').forEach(item => {
+            item.addEventListener('click', () => {
+                const page = item.dataset.page;
+                if (!page) return;
+
+                // Update nav
+                document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+                item.classList.add('active');
+
+                // Update page
+                document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+                document.getElementById(`page-${page}`).classList.add('active');
+
+                // Update title
+                const titles = {
+                    dashboard: '控制面板',
+                    rules: '规则管理',
+                    processes: '进程监控',
+                    logs: '访问日志'
+                };
+                document.getElementById('page-title').textContent = titles[page];
+
+                currentPage = page;
+
+                // Refresh data
+                if (page === 'processes') refreshProcesses();
+                if (page === 'logs') refreshLogs();
+            });
+        });
+
+        // Load Dashboard
+        async function loadDashboard() {
+            try {
+                const rules = await invoke('get_rules') || [];
+                const logs = await invoke('get_access_logs', { limit: 10 }) || [];
+
+                const enabledRules = rules.filter(r => r.enabled);
+                const blockedRules = enabledRules.filter(r => r.action === 'block');
+                const limitedRules = enabledRules.filter(r => r.action === 'time_limit');
+
+                document.getElementById('stat-rules').textContent = enabledRules.length;
+                document.getElementById('stat-limited').textContent = limitedRules.length;
+
+                // Count today's activity
+                const today = new Date().toDateString();
+                const todayLogs = logs.filter(l => new Date(l.started_at).toDateString() === today);
+                document.getElementById('stat-blocked').textContent = todayLogs.filter(l => l.action === 'block').length;
+                document.getElementById('stat-allowed').textContent = todayLogs.filter(l => l.action === 'allow').length;
+
+                // Recent activity
+                const activityContainer = document.getElementById('recent-activity');
+                if (logs.length === 0) {
+                    activityContainer.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">📝</div>
+                            <h3>暂无活动记录</h3>
+                            <p>当程序被拦截或允许时，这里会显示活动记录</p>
+                        </div>
+                    `;
+                } else {
+                    activityContainer.innerHTML = logs.slice(0, 5).map(log => {
+                        const icon = log.action === 'block' ? '✕' : log.action === 'allow' ? '✓' : '⏱';
+                        const color = log.action === 'block' ? 'red' : log.action === 'allow' ? 'green' : 'orange';
+                        return `
+                            <div class="process-item">
+                                <div class="process-item-left">
+                                    <div class="process-item-icon" style="color: ${color}">${icon}</div>
+                                    <div class="process-item-info">
+                                        <h4>${log.process_name}</h4>
+                                        <p>${new Date(log.started_at).toLocaleString('zh-CN')}</p>
+                                    </div>
+                                </div>
+                                <span style="color: ${color}; font-size: 12px; font-weight: 500;">
+                                    ${log.action === 'block' ? '已拦截' : log.action === 'allow' ? '已允许' : '时间限制'}
+                                </span>
+                            </div>
+                        `;
+                    }).join('');
+                }
+            } catch (error) {
+                console.error('Failed to load dashboard:', error);
+            }
+        }
+
+        // Load Rules
+        async function loadRules() {
+            try {
+                rules = await invoke('get_rules') || [];
+                renderRules();
+            } catch (error) {
+                console.error('Failed to load rules:', error);
+            }
+        }
+
+        function renderRules() {
+            const tbody = document.getElementById('rules-table-body');
+            const search = document.getElementById('rule-search').value.toLowerCase();
+            const typeFilter = document.getElementById('rule-type-filter').value;
+            const statusFilter = document.getElementById('rule-status-filter').value;
+
+            let filtered = rules;
+            if (search) {
+                filtered = filtered.filter(r =>
+                    r.name.toLowerCase().includes(search) ||
+                    r.process_name?.toLowerCase().includes(search)
+                );
+            }
+            if (typeFilter !== 'all') {
+                filtered = filtered.filter(r => r.action === typeFilter || (typeFilter === 'limit' && r.action === 'time_limit'));
+            }
+            if (statusFilter === 'enabled') {
+                filtered = filtered.filter(r => r.enabled);
+            } else if (statusFilter === 'disabled') {
+                filtered = filtered.filter(r => !r.enabled);
+            }
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="6">
+                            <div class="empty-state">
+                                <div class="empty-state-icon">📋</div>
+                                <h3>没有找到规则</h3>
+                                <p>点击上方"添加规则"按钮创建新规则</p>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(rule => {
+                let actionText = rule.action;
+                let actionClass = rule.action;
+                if (rule.action === 'time_limit') {
+                    actionText = `限制 ${rule.time_limit_seconds ? Math.floor(rule.time_limit_seconds / 60) + '分钟' : ''}`;
+                    actionClass = 'limit';
+                }
+
+                return `
+                    <tr>
+                        <td>
+                            <div class="rule-name">${rule.name}</div>
+                        </td>
+                        <td>
+                            <div class="rule-process">${rule.process_name || '所有程序'}</div>
+                        </td>
+                        <td>
+                            <span class="rule-action ${actionClass}">${actionText}</span>
+                        </td>
+                        <td>
+                            <button class="btn-icon" onclick="editRule('${rule.id}')" title="编辑">✏</button>
+                            <button class="btn-icon" onclick="deleteRule('${rule.id}')" title="删除">🗑</button>
+                        </td>
+                        <td>
+                            <div class="rule-enabled ${rule.enabled ? 'on' : ''}" onclick="toggleRule('${rule.id}')"></div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // Toggle rule enabled state
+        async function toggleRule(ruleId) {
+            const rule = rules.find(r => r.id === ruleId);
+            if (!rule) return;
+
+            rule.enabled = !rule.enabled;
+            try {
+                await invoke('update_rule', { rule });
+                renderRules();
+                loadDashboard();
+            } catch (error) {
+                console.error('Failed to toggle rule:', error);
+            }
+        }
+
+        // Show add rule modal
+        function showAddRuleModal() {
+            editingRuleId = null;
+            document.getElementById('modal-title').textContent = '添加规则';
+            document.getElementById('rule-name').value = '';
+            document.getElementById('rule-process').value = '';
+            document.getElementById('rule-path').value = '';
+            document.getElementById('rule-action').value = 'block';
+            toggleTimeLimit();
+            document.getElementById('rule-modal').classList.add('show');
+        }
+
+        // Edit rule
+        async function editRule(ruleId) {
+            const rule = rules.find(r => r.id === ruleId);
+            if (!rule) return;
+
+            editingRuleId = ruleId;
+            document.getElementById('modal-title').textContent = '编辑规则';
+            document.getElementById('rule-name').value = rule.name;
+            document.getElementById('rule-process').value = rule.process_name || '';
+            document.getElementById('rule-path').value = rule.executable_path || '';
+
+            if (rule.action === 'time_limit') {
+                document.getElementById('rule-action').value = 'time_limit';
+            } else {
+                document.getElementById('rule-action').value = rule.action;
+            }
+
+            if (rule.time_limit_seconds) {
+                const hours = Math.floor(rule.time_limit_seconds / 3600);
+                const mins = Math.floor((rule.time_limit_seconds % 3600) / 60);
+                document.getElementById('rule-hours').value = hours;
+                document.getElementById('rule-minutes').value = mins;
+            }
+
+            toggleTimeLimit();
+            document.getElementById('rule-modal').classList.add('show');
+        }
+
+        // Delete rule
+        async function deleteRule(ruleId) {
+            if (!confirm('确定要删除此规则吗？')) return;
+
+            try {
+                await invoke('delete_rule', { ruleId });
+                await loadRules();
+                await loadDashboard();
+            } catch (error) {
+                console.error('Failed to delete rule:', error);
+                alert('删除规则失败: ' + error);
+            }
+        }
+
+        // Save rule
+        async function saveRule() {
+            const name = document.getElementById('rule-name').value.trim();
+            const processName = document.getElementById('rule-process').value.trim();
+            const executablePath = document.getElementById('rule-path').value.trim();
+            const action = document.getElementById('rule-action').value;
+
+            if (!name) {
+                alert('请输入规则名称');
+                return;
+            }
+
+            if (!processName) {
+                alert('请输入程序名称');
+                return;
+            }
+
+            let timeLimitSeconds = null;
+            if (action === 'time_limit') {
+                const hours = parseInt(document.getElementById('rule-hours').value) || 0;
+                const mins = parseInt(document.getElementById('rule-minutes').value) || 0;
+                timeLimitSeconds = hours * 3600 + mins * 60;
+
+                if (timeLimitSeconds === 0) {
+                    alert('请设置有效的时间限制');
+                    return;
+                }
+            }
+
+            const rule = {
+                id: editingRuleId || crypto.randomUUID(),
+                name,
+                description: '用户创建的规则',
+                enabled: true,
+                match_type: 'Exact',
+                process_name: processName,
+                executable_path: executablePath || null,
+                action: action,
+                time_limit_seconds: timeLimitSeconds,
+                time_windows: [],
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                created_by: 'admin'
+            };
+
+            try {
+                if (editingRuleId) {
+                    await invoke('update_rule', { rule });
+                } else {
+                    await invoke('add_rule', { rule });
+                }
+
+                closeModal();
+                await loadRules();
+                await loadDashboard();
+            } catch (error) {
+                console.error('Failed to save rule:', error);
+                alert('保存规则失败: ' + error);
+            }
+        }
+
+        // Toggle time limit input
+        function toggleTimeLimit() {
+            const action = document.getElementById('rule-action').value;
+            const group = document.getElementById('time-limit-group');
+            group.style.display = action === 'time_limit' ? 'block' : 'none';
+        }
+
+        // Close modal
+        function closeModal() {
+            document.getElementById('rule-modal').classList.remove('show');
+        }
+
+        // Load Processes
+        async function loadProcesses() {
+            if (currentPage !== 'processes') return;
+
+            try {
+                const categorized = await invoke('get_categorized_processes') || [];
+                processes = categorized;
+                renderProcesses();
+            } catch (error) {
+                console.error('Failed to load processes:', error);
+            }
+        }
+
+        async function refreshProcesses() {
+            await loadProcesses();
+        }
+
+        function renderProcesses() {
+            const container = document.getElementById('process-list');
+            const search = document.getElementById('process-search').value.toLowerCase();
+            const categoryFilter = document.getElementById('process-category-filter').value;
+
+            let filtered = processes;
+            if (search) {
+                filtered = filtered.filter(p =>
+                    p.name.toLowerCase().includes(search)
+                );
+            }
+            if (categoryFilter !== 'all') {
+                filtered = filtered.filter(p => p.category.toLowerCase() === categoryFilter);
+            }
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">🔍</div>
+                        <h3>没有找到进程</h3>
+                        <p>尝试更改搜索条件或筛选选项</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = filtered.map(process => {
+                const icons = {
+                    'Browser': '🌐',
+                    'Game': '🎮',
+                    'UserSoftware': '📦',
+                    'System': '⚙️'
+                };
+                const icon = icons[process.category] || '📄';
+
+                return `
+                    <div class="process-item">
+                        <div class="process-item-left">
+                            <div class="process-item-icon">${icon}</div>
+                            <div class="process-item-info">
+                                <h4>${process.name}</h4>
+                                <p>${process.category_name} • PID: ${process.pid}</p>
+                            </div>
+                        </div>
+                        <button class="btn btn-secondary" style="padding: 6px 12px; font-size: 12px;"
+                            onclick="terminateProcess(${process.pid}, '${process.name}')">终止</button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function terminateProcess(pid, name) {
+            if (!confirm(`确定要终止进程 "${name}" (PID: ${pid}) 吗？`)) return;
+
+            try {
+                await invoke('terminate_process', { pid });
+                alert('进程已终止');
+                await refreshProcesses();
+            } catch (error) {
+                console.error('Failed to terminate process:', error);
+                alert('终止进程失败: ' + error);
+            }
+        }
+
+        // Load Logs
+        async function loadLogs() {
+            try {
+                logs = await invoke('get_access_logs', { limit: 100 }) || [];
+                renderLogs();
+            } catch (error) {
+                console.error('Failed to load logs:', error);
+            }
+        }
+
+        async function refreshLogs() {
+            await loadLogs();
+        }
+
+        function renderLogs() {
+            const tbody = document.getElementById('logs-table-body');
+
+            if (logs.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="4">
+                            <div class="empty-state">
+                                <div class="empty-state-icon">📝</div>
+                                <h3>暂无日志</h3>
+                                <p>当程序访问被控制时，这里会显示日志记录</p>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = logs.map(log => {
+                const actionClass = log.action === 'block' ? 'red' : log.action === 'allow' ? 'green' : 'orange';
+                const actionText = log.action === 'block' ? '已拦截' : log.action === 'allow' ? '已允许' : '时间限制';
+
+                return `
+                    <tr>
+                        <td style="color: #666; font-size: 12px;">${new Date(log.started_at).toLocaleString('zh-CN')}</td>
+                        <td>${log.process_name}</td>
+                        <td><span style="color: ${actionClass}; font-weight: 500;">${actionText}</span></td>
+                        <td style="color: #999; font-size: 12px;">${log.reason || '-'}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // Filter event listeners
+        document.getElementById('rule-search').addEventListener('input', renderRules);
+        document.getElementById('rule-type-filter').addEventListener('change', renderRules);
+        document.getElementById('rule-status-filter').addEventListener('change', renderRules);
+        document.getElementById('process-search').addEventListener('input', renderProcesses);
+        document.getElementById('process-category-filter').addEventListener('change', renderProcesses);
+
+        // Start
+        init();
+    </script>
+</body>
+</html>

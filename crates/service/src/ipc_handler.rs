@@ -1,0 +1,361 @@
+//! IPC request handler for the service.
+
+use async_trait::async_trait;
+use pc_core::access::controller::AccessController;
+use pc_core::auth::service::AuthService;
+use pc_core::process::monitor::ProcessMonitor;
+use pc_core::rule::engine::RuleEngine;
+use database::repositories::{rule_repository, log_repository, config_repository};
+use ipc::server::{IpcRequestHandler, IpcError, IpcResult};
+use ipc::messages::{IpcResponse, Notification};
+use shared::config::{ProcessMatcherType, RuleAction};
+use std::sync::Arc;
+use tokio::sync::RwLock;
+use tracing::{debug, info, warn};
+
+/// IPC handler for the service
+pub struct ServiceIpcHandler {
+    db: Arc<RwLock<database::DbConnection>>,
+    process_monitor: Arc<RwLock<ProcessMonitor>>,
+    rule_engine: Arc<RwLock<RuleEngine>>,
+    #[allow(dead_code)]
+    access_controller: Arc<RwLock<AccessController>>,
+    auth_service: Arc<RwLock<AuthService>>,
+}
+
+impl ServiceIpcHandler {
+    pub fn new(
+        db: Arc<RwLock<database::DbConnection>>,
+        process_monitor: Arc<RwLock<ProcessMonitor>>,
+        rule_engine: Arc<RwLock<RuleEngine>>,
+        access_controller: Arc<RwLock<AccessController>>,
+        auth_service: Arc<RwLock<AuthService>>,
+    ) -> Self {
+        Self {
+            db,
+            process_monitor,
+            rule_engine,
+            access_controller,
+            auth_service,
+        }
+    }
+
+    fn to_shared_rule(model: database::models::RuleModel) -> shared::types::Rule {
+        shared::types::Rule {
+            id: model.id,
+            name: model.name,
+            description: model.description,
+            enabled: model.enabled,
+            match_type: match model.match_type.as_str() {
+                "exact" => ProcessMatcherType::Exact,
+                "wildcard" => ProcessMatcherType::Wildcard,
+                "regex" => ProcessMatcherType::Regex,
+                _ => ProcessMatcherType::Exact,
+            },
+            process_name: model.process_name,
+            executable_path: model.executable_path,
+            action: match model.action.as_str() {
+                "block" => RuleAction::Block,
+                "allow" => RuleAction::Allow,
+                "time_limit" => RuleAction::TimeLimit,
+                _ => RuleAction::Allow,
+            },
+            time_limit_seconds: model.time_limit_seconds.map(|v| v as u64),
+            time_windows: model.time_windows
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default(),
+            created_at: model.created_at,
+            updated_at: model.updated_at,
+            created_by: model.created_by,
+        }
+    }
+
+    fn to_model_rule(rule: shared::types::Rule) -> database::models::RuleModel {
+        database::models::RuleModel {
+            id: rule.id,
+            name: rule.name,
+            description: rule.description,
+            enabled: rule.enabled,
+            match_type: match rule.match_type {
+                ProcessMatcherType::Exact => "exact".to_string(),
+                ProcessMatcherType::Wildcard => "wildcard".to_string(),
+                ProcessMatcherType::Regex => "regex".to_string(),
+            },
+            process_name: rule.process_name,
+            executable_path: rule.executable_path,
+            action: match rule.action {
+                RuleAction::Block => "block".to_string(),
+                RuleAction::Allow => "allow".to_string(),
+                RuleAction::TimeLimit => "time_limit".to_string(),
+            },
+            time_limit_seconds: rule.time_limit_seconds.map(|v| v as i64),
+            time_windows: (!rule.time_windows.is_empty()).then(|| serde_json::to_string(&rule.time_windows).ok()).flatten(),
+            created_at: rule.created_at,
+            updated_at: rule.updated_at,
+            created_by: rule.created_by,
+        }
+    }
+}
+
+#[async_trait]
+impl IpcRequestHandler for ServiceIpcHandler {
+    async fn handle_authenticate(&self, password: String) -> IpcResult<IpcResponse> {
+        match self.auth_service.read().await.authenticate("admin", &password).await {
+            Ok(session) => {
+                Ok(IpcResponse::AuthResult {
+                    success: true,
+                    token: Some(session.token),
+                    error: None,
+                })
+            }
+            Err(e) => {
+                warn!("Authentication failed: {}", e);
+                Ok(IpcResponse::AuthResult {
+                    success: false,
+                    token: None,
+                    error: Some(e.to_string()),
+                })
+            }
+        }
+    }
+
+    async fn handle_get_processes(&self) -> IpcResult<IpcResponse> {
+        // Note: enumerate_processes requires &mut self due to internal state updates
+        // This could be optimized with interior mutability in a future refactor
+        let processes = self.process_monitor.write().await.enumerate_processes()
+            .map_err(|e| IpcError::Connection(e.to_string()))?;
+
+        let shared_processes: Vec<shared::types::ProcessInfo> = processes.into_iter().map(|p| {
+            shared::types::ProcessInfo {
+                pid: p.pid,
+                name: p.name,
+                executable_path: p.executable_path.unwrap_or_default(),
+                start_time: p.start_time,
+                user: p.user,
+                command_line: p.command_line,
+            }
+        }).collect();
+
+        Ok(IpcResponse::ProcessList { processes: shared_processes })
+    }
+
+    async fn handle_get_categorized_processes(&self) -> IpcResult<IpcResponse> {
+        use pc_core::process::get_categorized_processes;
+
+        let processes = self.process_monitor.write().await.enumerate_processes()
+            .map_err(|e| IpcError::Connection(e.to_string()))?;
+
+        let categorized = get_categorized_processes(processes)
+            .map_err(|e| IpcError::Connection(e.to_string()))?;
+
+        Ok(IpcResponse::CategorizedProcessList { processes: categorized })
+    }
+
+    async fn handle_get_rules(&self) -> IpcResult<IpcResponse> {
+        let db = self.db.read().await;
+        let conn = db.inner();
+
+        let rules = rule_repository::RuleRepository::list_all(conn)
+            .map_err(|e| IpcError::Connection(e.to_string()))?;
+
+        let shared_rules = rules.into_iter().map(Self::to_shared_rule).collect();
+
+        Ok(IpcResponse::RuleList { rules: shared_rules })
+    }
+
+    async fn handle_add_rule(&self, rule: shared::types::Rule) -> IpcResult<IpcResponse> {
+        let db = self.db.read().await;
+        let conn = db.inner();
+
+        let model = Self::to_model_rule(rule.clone());
+
+        rule_repository::RuleRepository::insert(conn, &model)
+            .map_err(|e| IpcError::Connection(e.to_string()))?;
+
+        // Also add to rule engine
+        self.rule_engine.write().await.add_rule(rule.clone())
+            .map_err(|e| IpcError::InvalidMessage(e.to_string()))?;
+
+        info!("Added rule: {}", rule.name);
+
+        Ok(IpcResponse::Success { message: "Rule added successfully".to_string() })
+    }
+
+    async fn handle_update_rule(&self, rule: shared::types::Rule) -> IpcResult<IpcResponse> {
+        let db = self.db.read().await;
+        let conn = db.inner();
+
+        let model = Self::to_model_rule(rule.clone());
+
+        rule_repository::RuleRepository::update(conn, &model)
+            .map_err(|e| IpcError::Connection(e.to_string()))?;
+
+        // Update in rule engine
+        self.rule_engine.write().await.add_rule(rule.clone())
+            .map_err(|e| IpcError::InvalidMessage(e.to_string()))?;
+
+        info!("Updated rule: {}", rule.name);
+
+        Ok(IpcResponse::Success { message: "Rule updated successfully".to_string() })
+    }
+
+    async fn handle_delete_rule(&self, rule_id: String) -> IpcResult<IpcResponse> {
+        let db = self.db.read().await;
+        let conn = db.inner();
+
+        rule_repository::RuleRepository::delete(conn, &rule_id)
+            .map_err(|e| IpcError::Connection(e.to_string()))?;
+
+        // Remove from rule engine
+        self.rule_engine.write().await.remove_rule(&rule_id)
+            .map_err(|e| IpcError::InvalidMessage(e.to_string()))?;
+
+        info!("Deleted rule: {}", rule_id);
+
+        Ok(IpcResponse::Success { message: "Rule deleted successfully".to_string() })
+    }
+
+    async fn handle_get_access_logs(&self, limit: Option<usize>, offset: Option<usize>) -> IpcResult<IpcResponse> {
+        let db = self.db.read().await;
+        let conn = db.inner();
+
+        let logs = log_repository::AccessLogRepository::list(conn, limit, offset)
+            .map_err(|e| IpcError::Connection(e.to_string()))?;
+
+        let shared_logs: Vec<shared::types::AccessLog> = logs.into_iter().map(|log| {
+            shared::types::AccessLog {
+                id: log.id,
+                session_id: log.session_id,
+                process_id: log.process_id as u32,
+                process_name: log.process_name,
+                executable_path: log.executable_path,
+                matched_rule_id: log.matched_rule_id,
+                action: log.action,
+                started_at: log.started_at,
+                ended_at: log.ended_at,
+                duration_seconds: log.duration_seconds,
+                reason: log.reason,
+                user: log.user,
+            }
+        }).collect();
+
+        Ok(IpcResponse::AccessLogs { logs: shared_logs })
+    }
+
+    async fn handle_get_system_events(&self, limit: Option<usize>) -> IpcResult<IpcResponse> {
+        let db = self.db.read().await;
+        let conn = db.inner();
+
+        let events = log_repository::SystemEventRepository::list(conn, limit)
+            .map_err(|e| IpcError::Connection(e.to_string()))?;
+
+        let shared_events: Vec<shared::types::SystemEvent> = events.into_iter().map(|event| {
+            shared::types::SystemEvent {
+                id: event.id,
+                event_type: event.event_type,
+                severity: event.severity,
+                message: event.message,
+                details: event.details,
+                created_at: event.created_at,
+            }
+        }).collect();
+
+        Ok(IpcResponse::SystemEvents { events: shared_events })
+    }
+
+    async fn handle_get_config(&self) -> IpcResult<IpcResponse> {
+        let db = self.db.read().await;
+        let conn = db.inner();
+
+        let configs = config_repository::ConfigRepository::get_all(conn)
+            .map_err(|e| IpcError::Connection(e.to_string()))?;
+
+        let config_json = serde_json::to_string(&configs).unwrap_or_default();
+
+        Ok(IpcResponse::Config { config: config_json })
+    }
+
+    async fn handle_update_config(&self, config: String) -> IpcResult<IpcResponse> {
+        // Parse and update config
+        let _configs: std::collections::HashMap<String, String> = serde_json::from_str(&config)
+            .map_err(|e| IpcError::InvalidMessage(e.to_string()))?;
+
+        // TODO: Update actual config
+
+        Ok(IpcResponse::Success { message: "Configuration updated".to_string() })
+    }
+
+    async fn handle_terminate_process(&self, pid: u32) -> IpcResult<IpcResponse> {
+        self.process_monitor.write().await.terminate_process(pid)
+            .map_err(|e| IpcError::Connection(e.to_string()))?;
+
+        Ok(IpcResponse::Success { message: "Process terminated".to_string() })
+    }
+
+    async fn handle_heartbeat(&self) -> IpcResult<IpcResponse> {
+        Ok(IpcResponse::Pong)
+    }
+
+    async fn handle_refresh_session(&self, token: String) -> IpcResult<IpcResponse> {
+        match self.auth_service.read().await.refresh_session(&token).await {
+            Ok(session) => {
+                Ok(IpcResponse::SessionRefreshed {
+                    token: session.token,
+                    expires_at: session.expires_at.to_rfc3339(),
+                })
+            }
+            Err(e) => {
+                Ok(IpcResponse::Error { error: e.to_string() })
+            }
+        }
+    }
+
+    async fn handle_logout(&self, token: String) -> IpcResult<IpcResponse> {
+        match self.auth_service.read().await.logout(&token).await {
+            Ok(_) => {
+                Ok(IpcResponse::Success { message: "Logged out successfully".to_string() })
+            }
+            Err(e) => {
+                Ok(IpcResponse::Error { error: e.to_string() })
+            }
+        }
+    }
+
+    async fn send_notification(&self, notification: Notification) {
+        debug!("Sending notification: {:?}", notification);
+        // TODO: Implement notification sending to connected clients
+    }
+
+    async fn handle_check_first_run(&self) -> IpcResult<IpcResponse> {
+        let db = self.db.read().await;
+        let conn = db.inner();
+
+        // Check if there are any rules configured
+        let rule_count = database::repositories::rule_repository::RuleRepository::count(conn)
+            .unwrap_or(0);
+
+        let needs_setup = rule_count == 0;
+        Ok(IpcResponse::FirstRunCheck { needs_setup })
+    }
+
+    async fn handle_complete_first_run(&self) -> IpcResult<IpcResponse> {
+        // Mark setup as complete by adding a system event
+        let db = self.db.read().await;
+        let conn = db.inner();
+
+        let _ = database::repositories::log_repository::SystemEventRepository::insert(
+            conn,
+            &database::models::SystemEventModel {
+                id: None,
+                event_type: "setup_completed".to_string(),
+                severity: "info".to_string(),
+                message: "First run setup completed".to_string(),
+                details: None,
+                created_at: chrono::Utc::now(),
+            },
+        );
+
+        info!("First run setup completed");
+        Ok(IpcResponse::Success { message: "Setup completed".to_string() })
+    }
+}
