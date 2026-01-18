@@ -6,7 +6,7 @@ use shared::types::Rule;
 use std::fmt;
 use std::sync::Arc;
 use tokio::sync::RwLock;
-use tracing::{debug, info, warn, error};
+use tracing::{debug, info, warn};
 
 /// IPC server error
 #[derive(Debug)]
@@ -58,6 +58,7 @@ pub trait IpcRequestHandler: Send + Sync {
     async fn handle_authenticate(&self, password: String) -> IpcResult<IpcResponse>;
     async fn handle_get_processes(&self) -> IpcResult<IpcResponse>;
     async fn handle_get_categorized_processes(&self) -> IpcResult<IpcResponse>;
+    async fn handle_get_applications(&self) -> IpcResult<IpcResponse>;
     async fn handle_get_rules(&self) -> IpcResult<IpcResponse>;
     async fn handle_add_rule(&self, rule: Rule) -> IpcResult<IpcResponse>;
     async fn handle_update_rule(&self, rule: Rule) -> IpcResult<IpcResponse>;
@@ -145,8 +146,7 @@ impl IpcServer {
     #[cfg(windows)]
     async fn run_windows(&self) -> IpcResult<()> {
         let mut client_counter = 0u64;
-
-        info!("[IPC-SERVER] Starting IPC server loop on pipe '{}'", self.pipe_name);
+        let mut first_print = true;
 
         while *self.running.read().await {
             // Try to create the pipe server
@@ -155,7 +155,10 @@ impl IpcServer {
             {
                 Ok(server) => {
                     client_counter += 1;
-                    info!("[IPC-SERVER] Pipe server created successfully, waiting for client #{}...", client_counter);
+                    if first_print {
+                        println!("[IPC] 等待客户端连接...");
+                        first_print = false;
+                    }
 
                     let handler = self.handler.clone();
                     let running = self.running.clone();
@@ -165,13 +168,12 @@ impl IpcServer {
                         let mut request_count = 0u64;
 
                         // Wait for client connection
-                        info!("[IPC-SERVER] Client #{}: Waiting for connection...", client_id);
                         match server_mut.connect().await {
                             Ok(_) => {
-                                info!("[IPC-SERVER] Client #{}: Connected!", client_id);
+                                println!("[IPC] 客户端 #{} 已连接", client_id);
                             }
                             Err(e) => {
-                                error!("[IPC-SERVER] Client #{}: Connection failed: {}", client_id, e);
+                                eprintln!("[IPC] 连接失败: {}", e);
                                 return;
                             }
                         }
@@ -181,25 +183,18 @@ impl IpcServer {
                             match Self::handle_client_once(&mut server_mut, &handler).await {
                                 Ok(should_continue) => {
                                     if !should_continue {
-                                        // Only log at INFO if client made at least one request
                                         if request_count > 0 {
-                                            info!("[IPC-SERVER] Client #{} disconnected after {} requests", client_id, request_count);
-                                        } else {
-                                            debug!("[IPC-SERVER] Client #{} disconnected (idle, no requests)", client_id);
+                                            println!("[IPC] 客户端 #{} 断开连接 ({} 个请求)", client_id, request_count);
                                         }
                                         break;
                                     }
                                     request_count += 1;
                                 }
                                 Err(e) => {
-                                    error!("[IPC-SERVER] Error handling client #{}: {}", client_id, e);
+                                    eprintln!("[IPC] 处理客户端 #{} 时出错: {}", client_id, e);
                                     break;
                                 }
                             }
-                        }
-
-                        if request_count > 0 {
-                            info!("[IPC-SERVER] Client #{} session completed ({} requests)", client_id, request_count);
                         }
                     });
 
@@ -209,9 +204,8 @@ impl IpcServer {
                     // Clean up finished tasks
                     tasks.retain(|t| !t.is_finished());
                 }
-                Err(e) => {
+                Err(_e) => {
                     // Pipe already exists or other error - wait and retry
-                    debug!("[IPC-SERVER] Pipe creation failed: {}, retrying...", e);
                     tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
                     continue;
                 }
@@ -226,27 +220,27 @@ impl IpcServer {
         client: &mut tokio::net::windows::named_pipe::NamedPipeServer,
         handler: &Arc<dyn IpcRequestHandler>,
     ) -> IpcResult<bool> {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::io::AsyncWriteExt;
 
-        // Use shorter timeout for initial read to quickly detect idle clients (5 seconds)
+        // Use longer timeout for read (30 seconds)
         let read_result = tokio::time::timeout(
-            tokio::time::Duration::from_secs(5),
+            tokio::time::Duration::from_secs(30),
             Self::read_message(client)
         ).await;
 
         let message = match read_result {
             Ok(Ok(msg)) => msg,
             Ok(Err(IpcError::Io(e))) if e.kind() == std::io::ErrorKind::BrokenPipe => {
-                debug!("Client disconnected (broken pipe)");
+                return Ok(false);
+            }
+            Ok(Err(IpcError::Io(e))) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
                 return Ok(false);
             }
             Ok(Err(e)) => {
-                debug!("Client read error: {}", e);
                 return Err(e);
             }
             Err(_) => {
-                // Timeout is expected for idle clients - not an error
-                debug!("Client read timeout (no data received)");
+                // Timeout - client idle
                 return Ok(false);
             }
         };
@@ -273,9 +267,9 @@ impl IpcServer {
         let response_bytes = serde_json::to_vec(&response_msg)?;
         let response_len = (response_bytes.len() as u32).to_be_bytes();
 
-        // Use timeout for write as well (5 seconds)
+        // Use longer timeout for write (60 seconds) - process lists can be large
         let write_result = tokio::time::timeout(
-            tokio::time::Duration::from_secs(5),
+            tokio::time::Duration::from_secs(60),
             async {
                 client.write_all(&response_len).await?;
                 client.write_all(&response_bytes).await?;
@@ -287,10 +281,7 @@ impl IpcServer {
         match write_result {
             Ok(Ok(_)) => Ok(true),
             Ok(Err(e)) => Err(e),
-            Err(_) => {
-                warn!("Client write timeout");
-                Ok(false)
-            }
+            Err(_) => Ok(false)
         }
     }
 
@@ -396,6 +387,9 @@ impl IpcServer {
             }
             IpcRequest::GetCategorizedProcesses => {
                 handler.handle_get_categorized_processes().await
+            }
+            IpcRequest::GetApplications => {
+                handler.handle_get_applications().await
             }
             IpcRequest::GetRules => {
                 handler.handle_get_rules().await

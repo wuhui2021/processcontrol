@@ -144,8 +144,11 @@
 
         .process-category.browser { color: #4285f4; }
         .process-category.game { color: #ea4335; }
-        .process-category.usersoftware { color: #34a853; }
-        .process-category.system { color: #666; }
+        .process-category.social { color: #9c27b0; }
+        .process-category.media { color: #ff9800; }
+        .process-category.office { color: #795548; }
+        .process-category.development { color: #607d8b; }
+        .process-category.other { color: #34a853; }
 
         .process-action {
             margin-top: 10px;
@@ -432,14 +435,16 @@
                     <button class="filter-btn active" data-category="all">全部</button>
                     <button class="filter-btn" data-category="browser">浏览器</button>
                     <button class="filter-btn" data-category="game">游戏</button>
-                    <button class="filter-btn" data-category="usersoftware">用户软件</button>
-                    <button class="filter-btn" data-category="system">系统进程</button>
+                    <button class="filter-btn" data-category="social">社交</button>
+                    <button class="filter-btn" data-category="media">媒体</button>
+                    <button class="filter-btn" data-category="office">办公</button>
+                    <button class="filter-btn" data-category="other">其他</button>
                 </div>
 
                 <div class="select-all-bar">
                     <div class="checkbox-wrapper">
                         <input type="checkbox" id="select-all-non-system">
-                        <label for="select-all-non-system">全选非系统进程</label>
+                        <label for="select-all-non-system">全选</label>
                     </div>
                     <span id="selected-count">已选择: 0 个程序</span>
                 </div>
@@ -517,96 +522,123 @@
 
     <script>
         // Global state
-        let allProcesses = [];
-        let selectedProcesses = new Map();
+        let allApplications = [];
+        let selectedApplications = new Map();
 
         // Tauri invoke wrapper
         async function invoke(cmd, args = {}) {
+            console.log('[Frontend] Invoking:', cmd, args);
             if (window.__TAURI__) {
+                console.log('[Frontend] __TAURI__ available');
                 return await window.__TAURI__.invoke(cmd, args);
             }
             // For development without Tauri
-            console.log('Invoke:', cmd, args);
+            console.log('[Frontend] __TAURI__ not available, dev mode');
             return null;
         }
 
         // Initialize
         async function init() {
+            console.log('[Frontend] Initializing...');
+
             try {
                 // Check if setup is needed
                 const needsSetup = await invoke('check_first_run');
+                console.log('[Frontend] needsSetup =', needsSetup);
+
                 if (!needsSetup) {
                     window.location.href = 'main.html';
                     return;
                 }
 
-                // Load categorized processes
-                const processes = await invoke('get_categorized_processes');
-                allProcesses = processes || [];
-                renderProcesses('all');
+                // Load installed applications
+                console.log('[Frontend] Loading applications...');
+                const applications = await invoke('get_applications');
+
+                if (!applications || !Array.isArray(applications) || applications.length === 0) {
+                    console.error('[Frontend] No applications found');
+                    showError('没有找到应用程序');
+                    return;
+                }
+
+                console.log('[Frontend] Got ' + applications.length + ' applications');
+                allApplications = applications;
+
+                // Render and show UI
+                renderApplications('all');
+                showStep('step-processes');
+                console.log('[Frontend] Done, UI should be visible');
             } catch (error) {
-                console.error('Failed to load processes:', error);
-                showError('加载进程列表失败，请确保服务正在运行');
+                console.error('[Frontend] Failed:', error);
+                showError('加载失败: ' + error);
             }
         }
 
-        // Render process cards
-        function renderProcesses(category) {
+        // Render application cards
+        function renderApplications(category) {
+            console.log('[renderApplications] Starting render, category:', category);
             const grid = document.getElementById('process-grid');
+            if (!grid) {
+                console.error('[renderApplications] process-grid not found!');
+                return;
+            }
             grid.innerHTML = '';
 
-            let filtered = allProcesses;
+            let filtered = allApplications;
             if (category !== 'all') {
-                filtered = allProcesses.filter(p => {
-                    const cat = p.category.toLowerCase();
-                    return cat === category;
+                filtered = allApplications.filter(a => {
+                    return a.app_type === category;
                 });
             }
 
-            filtered.forEach(process => {
-                const card = createProcessCard(process);
+            console.log('[renderApplications] Filtered to', filtered.length, 'applications');
+            filtered.forEach((app, index) => {
+                const card = createApplicationCard(app);
                 grid.appendChild(card);
             });
+            console.log('[renderApplications] Done rendering, grid children:', grid.children.length);
         }
 
-        // Create process card
-        function createProcessCard(process) {
+        // Create application card
+        function createApplicationCard(app) {
+            console.log('[createApplicationCard] Creating card for:', app.display_name);
             const card = document.createElement('div');
             card.className = 'process-card';
-            card.dataset.pid = process.pid;
+            card.dataset.appName = app.name;
 
-            const isSelected = selectedProcesses.has(process.pid);
+            const isSelected = selectedApplications.has(app.name);
             if (isSelected) card.classList.add('selected');
 
-            const categoryClass = process.category.toLowerCase();
-            const icon = getCategoryIcon(process.category);
+            const categoryClass = app.app_type;
+            const icon = getApplicationIcon(app.app_type);
 
             card.innerHTML = `
                 <div class="process-header">
                     <div class="process-icon">${icon}</div>
                     <div class="process-info">
-                        <div class="process-name">${process.name}</div>
-                        <div class="process-category ${categoryClass}">${process.category_name}</div>
+                        <div class="process-name">${app.display_name}</div>
+                        <div class="process-category ${categoryClass}">${app.category_name}</div>
+                        ${app.version ? `<div style="font-size:11px;color:#888;margin-top:2px;">版本: ${app.version}</div>` : ''}
                     </div>
                 </div>
                 <div class="process-action">
-                    <button class="action-btn block" onclick="selectAction(event, ${process.pid}, 'block')">禁止</button>
-                    <button class="action-btn limit" onclick="selectAction(event, ${process.pid}, 'limit')">限时</button>
-                    <button class="action-btn allow" onclick="selectAction(event, ${process.pid}, 'allow')">允许</button>
+                    <button class="action-btn block" onclick="selectAction(event, '${app.name}', 'block')">禁止</button>
+                    <button class="action-btn limit" onclick="selectAction(event, '${app.name}', 'limit')">限时</button>
+                    <button class="action-btn allow" onclick="selectAction(event, '${app.name}', 'allow')">允许</button>
                 </div>
-                <div class="time-limit-config" id="time-config-${process.pid}">
+                <div class="time-limit-config" id="time-config-${app.name}">
                     <div class="time-input-group">
                         <label>每天限制:</label>
-                        <input type="number" class="time-input" id="hours-${process.pid}" value="2" min="0" max="23">
+                        <input type="number" class="time-input" id="hours-${app.name}" value="2" min="0" max="23">
                         <span>小时</span>
-                        <input type="number" class="time-input" id="minutes-${process.pid}" value="0" min="0" max="59">
+                        <input type="number" class="time-input" id="minutes-${app.name}" value="0" min="0" max="59">
                         <span>分钟</span>
                     </div>
                 </div>
             `;
 
             if (isSelected) {
-                const sel = selectedProcesses.get(process.pid);
+                const sel = selectedApplications.get(app.name);
                 const btn = card.querySelector(`.action-btn.${sel.action}`);
                 if (btn) btn.classList.add('active');
                 if (sel.action === 'limit') {
@@ -617,20 +649,22 @@
             return card;
         }
 
-        // Get category icon
-        function getCategoryIcon(category) {
+        // Get application type icon
+        function getApplicationIcon(appType) {
             const icons = {
-                'Browser': '🌐',
-                'Game': '🎮',
-                'UserSoftware': '📦',
-                'System': '⚙️',
-                'Unknown': '❓'
+                'browser': '🌐',
+                'game': '🎮',
+                'social': '💬',
+                'media': '🎵',
+                'office': '📄',
+                'development': '💻',
+                'other': '📦'
             };
-            return icons[category] || '📄';
+            return icons[appType] || '📄';
         }
 
         // Select action
-        function selectAction(event, pid, action) {
+        function selectAction(event, appName, action) {
             event.stopPropagation();
 
             // Remove active from all buttons in this card
@@ -649,9 +683,9 @@
             }
 
             // Save selection
-            selectedProcesses.set(pid, {
+            selectedApplications.set(appName, {
                 action: action,
-                timeLimit: action === 'limit' ? getTimeLimit(pid) : null
+                timeLimit: action === 'limit' ? getTimeLimit(appName) : null
             });
 
             card.classList.add('selected');
@@ -659,16 +693,21 @@
         }
 
         // Get time limit in seconds
-        function getTimeLimit(pid) {
-            const hours = parseInt(document.getElementById(`hours-${pid}`).value) || 0;
-            const minutes = parseInt(document.getElementById(`minutes-${pid}`).value) || 0;
+        function getTimeLimit(appName) {
+            const hours = parseInt(document.getElementById(`hours-${appName}`).value) || 0;
+            const minutes = parseInt(document.getElementById(`minutes-${appName}`).value) || 0;
             return hours * 3600 + minutes * 60;
         }
 
         // Update selected count
         function updateSelectedCount() {
             document.getElementById('selected-count').textContent =
-                `已选择: ${selectedProcesses.size} 个程序`;
+                `已选择: ${selectedApplications.size} 个程序`;
+        }
+
+        // Render process cards (deprecated, kept for compatibility)
+        function renderProcesses(category) {
+            renderApplications(category);
         }
 
         // Category filter
@@ -684,17 +723,14 @@
         document.getElementById('select-all-non-system').addEventListener('change', (e) => {
             const checked = e.target.checked;
             document.querySelectorAll('.process-card').forEach(card => {
-                const cat = card.querySelector('.process-category');
-                if (!cat.classList.contains('system')) {
-                    const pid = parseInt(card.dataset.pid);
-                    if (checked) {
-                        selectAction({ target: card.querySelector('.action-btn.limit'), stopPropagation: () => {} }, pid, 'limit');
-                    } else {
-                        selectedProcesses.delete(pid);
-                        card.classList.remove('selected');
-                        card.querySelectorAll('.action-btn').forEach(btn => btn.classList.remove('active'));
-                        card.querySelector('.time-limit-config').classList.remove('show');
-                    }
+                const appName = card.dataset.appName;
+                if (checked) {
+                    selectAction({ target: card.querySelector('.action-btn.limit'), stopPropagation: () => {} }, appName, 'limit');
+                } else {
+                    selectedApplications.delete(appName);
+                    card.classList.remove('selected');
+                    card.querySelectorAll('.action-btn').forEach(btn => btn.classList.remove('active'));
+                    card.querySelector('.time-limit-config').classList.remove('show');
                 }
             });
             updateSelectedCount();
@@ -702,8 +738,51 @@
 
         // Navigation
         function showStep(stepId) {
-            document.querySelectorAll('.wizard-step').forEach(s => s.classList.remove('active'));
-            document.getElementById(stepId).classList.add('active');
+            console.log('[showStep] Showing step:', stepId);
+            const allSteps = document.querySelectorAll('.wizard-step');
+            console.log('[showStep] Found', allSteps.length, 'steps');
+            allSteps.forEach(s => {
+                s.classList.remove('active');
+            });
+            const target = document.getElementById(stepId);
+            if (target) {
+                target.classList.add('active');
+                console.log('[showStep] Added active to:', stepId, 'display:', window.getComputedStyle(target).display);
+            } else {
+                console.error('[showStep] Step not found:', stepId);
+            }
+        }
+
+        // Test function - manually trigger UI
+        function testUI() {
+            console.log('[testUI] Manual test triggered');
+            console.log('[testUI] allProcesses.length:', allProcesses.length);
+
+            // Create some dummy processes for testing
+            if (allProcesses.length === 0) {
+                console.log('[testUI] Creating dummy processes');
+                allProcesses = [
+                    { pid: 1234, name: 'chrome.exe', category: 'Browser', category_name: '浏览器' },
+                    { pid: 5678, name: 'game.exe', category: 'Game', category_name: '游戏' },
+                    { pid: 9012, name: 'wechat.exe', category: 'UserSoftware', category_name: '用户软件' }
+                ];
+            }
+
+            try {
+                renderProcesses('all');
+                console.log('[testUI] renderProcesses completed');
+            } catch (e) {
+                console.error('[testUI] renderProcesses failed:', e);
+            }
+
+            try {
+                showStep('step-processes');
+                console.log('[testUI] showStep completed');
+            } catch (e) {
+                console.error('[testUI] showStep failed:', e);
+            }
+
+            console.log('[testUI] Current active step:', document.querySelector('.wizard-step.active')?.id);
         }
 
         function goToProcesses() {
@@ -720,11 +799,11 @@
             const limited = [];
             const allowed = [];
 
-            selectedProcesses.forEach((config, pid) => {
-                const process = allProcesses.find(p => p.pid === pid);
-                if (!process) return;
+            selectedApplications.forEach((config, appName) => {
+                const app = allApplications.find(a => a.name === appName);
+                if (!app) return;
 
-                const item = { name: process.name, config };
+                const item = { name: app.display_name, config };
                 if (config.action === 'block') blocked.push(item);
                 else if (config.action === 'limit') limited.push(item);
                 else allowed.push(item);
@@ -760,19 +839,19 @@
 
         async function completeSetup() {
             try {
-                // Create rules for selected processes
-                for (const [pid, config] of selectedProcesses) {
-                    const process = allProcesses.find(p => p.pid === pid);
-                    if (!process) continue;
+                // Create rules for selected applications
+                for (const [appName, config] of selectedApplications) {
+                    const app = allApplications.find(a => a.name === appName);
+                    if (!app) continue;
 
                     const rule = {
                         id: crypto.randomUUID(),
-                        name: `${process.name} - ${config.action}`,
+                        name: `${app.display_name} - ${config.action}`,
                         description: `首次运行设置创建的规则`,
                         enabled: true,
-                        match_type: 'Exact',
-                        process_name: process.name,
-                        executable_path: process.executable_path,
+                        match_type: 'Path',
+                        process_name: app.name,
+                        executable_path: app.executable_path,
                         action: config.action === 'limit' ? 'time_limit' : config.action,
                         time_limit_seconds: config.timeLimit,
                         time_windows: [],

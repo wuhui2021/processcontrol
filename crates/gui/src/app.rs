@@ -12,6 +12,7 @@ pub fn run_app() {
             authenticate,
             get_processes,
             get_categorized_processes,
+            get_applications,
             check_first_run,
             complete_first_run,
             get_rules,

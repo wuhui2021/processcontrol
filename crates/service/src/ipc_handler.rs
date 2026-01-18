@@ -129,7 +129,7 @@ impl IpcRequestHandler for ServiceIpcHandler {
             shared::types::ProcessInfo {
                 pid: p.pid,
                 name: p.name,
-                executable_path: p.executable_path.unwrap_or_default(),
+                executable_path: p.executable_path,
                 start_time: p.start_time,
                 user: p.user,
                 command_line: p.command_line,
@@ -140,15 +140,73 @@ impl IpcRequestHandler for ServiceIpcHandler {
     }
 
     async fn handle_get_categorized_processes(&self) -> IpcResult<IpcResponse> {
+        println!("[IPC-HANDLER] handle_get_categorized_processes called");
         use pc_core::process::get_categorized_processes;
 
+        println!("[IPC-HANDLER] Enumerating processes...");
         let processes = self.process_monitor.write().await.enumerate_processes()
-            .map_err(|e| IpcError::Connection(e.to_string()))?;
+            .map_err(|e| {
+                eprintln!("[IPC-HANDLER] Enumerate failed: {}", e);
+                IpcError::Connection(e.to_string())
+            })?;
 
+        println!("[IPC-HANDLER] Got {} processes, categorizing...", processes.len());
         let categorized = get_categorized_processes(processes)
-            .map_err(|e| IpcError::Connection(e.to_string()))?;
+            .map_err(|e| {
+                eprintln!("[IPC-HANDLER] Categorize failed: {}", e);
+                IpcError::Connection(e.to_string())
+            })?;
 
+        println!("[IPC-HANDLER] Returning {} categorized processes", categorized.len());
         Ok(IpcResponse::CategorizedProcessList { processes: categorized })
+    }
+
+    async fn handle_get_applications(&self) -> IpcResult<IpcResponse> {
+        println!("[IPC-HANDLER] Scanning for installed applications...");
+        use pc_core::process::AppScanner;
+
+        let scanner = AppScanner::new();
+        let detected_apps = scanner.scan_installed_apps()
+            .map_err(|e| {
+                eprintln!("[IPC-HANDLER] Scan failed: {}", e);
+                IpcError::Connection(e.to_string())
+            })?;
+
+        // Convert to shared ApplicationInfo
+        let applications: Vec<shared::types::ApplicationInfo> = detected_apps.into_iter().map(|app| {
+            let category_name = match app.app_type {
+                pc_core::process::AppType::Browser => "浏览器",
+                pc_core::process::AppType::Game => "游戏",
+                pc_core::process::AppType::Social => "社交",
+                pc_core::process::AppType::Media => "媒体",
+                pc_core::process::AppType::Office => "办公",
+                pc_core::process::AppType::Development => "开发",
+                pc_core::process::AppType::Other => "其他",
+            }.to_string();
+
+            shared::types::ApplicationInfo {
+                name: app.name,
+                display_name: app.display_name,
+                executable_path: app.executable_path.map(|p| p.to_string_lossy().to_string()),
+                install_path: app.install_path.map(|p| p.to_string_lossy().to_string()),
+                icon_path: app.icon_path.map(|p| p.to_string_lossy().to_string()),
+                version: app.version,
+                publisher: app.publisher,
+                app_type: match app.app_type {
+                    pc_core::process::AppType::Browser => shared::types::ApplicationType::Browser,
+                    pc_core::process::AppType::Game => shared::types::ApplicationType::Game,
+                    pc_core::process::AppType::Social => shared::types::ApplicationType::Social,
+                    pc_core::process::AppType::Media => shared::types::ApplicationType::Media,
+                    pc_core::process::AppType::Office => shared::types::ApplicationType::Office,
+                    pc_core::process::AppType::Development => shared::types::ApplicationType::Development,
+                    pc_core::process::AppType::Other => shared::types::ApplicationType::Other,
+                },
+                category_name,
+            }
+        }).collect();
+
+        println!("[IPC-HANDLER] Returning {} applications", applications.len());
+        Ok(IpcResponse::ApplicationList { applications })
     }
 
     async fn handle_get_rules(&self) -> IpcResult<IpcResponse> {

@@ -14,7 +14,7 @@ pub struct ProcessInfo {
     /// Process name
     pub name: String,
     /// Executable path
-    pub executable_path: PathBuf,
+    pub executable_path: Option<PathBuf>,
     /// Start time
     pub start_time: DateTime<Utc>,
     /// User who started the process
@@ -49,6 +49,33 @@ pub struct CategorizedProcess {
     pub category_name: String,
     pub description: String,
     pub recommended_action: String,
+}
+
+/// Application information for setup
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApplicationInfo {
+    pub name: String,
+    pub display_name: String,
+    pub executable_path: Option<String>,
+    pub install_path: Option<String>,
+    pub icon_path: Option<String>,
+    pub version: Option<String>,
+    pub publisher: Option<String>,
+    pub app_type: ApplicationType,
+    pub category_name: String,
+}
+
+/// Application type
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ApplicationType {
+    Browser,
+    Game,
+    Social,
+    Media,
+    Office,
+    Development,
+    Other,
 }
 
 /// Rule definition

@@ -70,15 +70,20 @@ pub async fn get_processes(
 pub async fn get_categorized_processes(
     state: State<'_, AppState>,
 ) -> Result<Vec<shared::types::CategorizedProcess>, String> {
+    println!("[GUI] Getting categorized processes...");
     let client = state.ipc_client.read().await;
     let response = client.send_request(IpcRequest::GetCategorizedProcesses)
         .await
         .map_err(|e| {
+            eprintln!("[GUI] Failed to get processes: {}", e);
             format!("无法连接到服务。请确保 ProcessControlService 正在运行。\n错误详情: {}", e)
         })?;
 
     match response {
-        IpcResponse::CategorizedProcessList { processes } => Ok(processes),
+        IpcResponse::CategorizedProcessList { processes } => {
+            println!("[GUI] Got {} processes", processes.len());
+            Ok(processes)
+        }
         IpcResponse::Error { error } => Err(format!("获取进程列表失败: {}", error)),
         _ => Err("意外的响应类型".to_string()),
     }
@@ -117,6 +122,30 @@ pub async fn complete_first_run(
         IpcResponse::Success { message } => Ok(message),
         IpcResponse::Error { error } => Err(error),
         _ => Err("Unexpected response".to_string()),
+    }
+}
+
+/// Get installed applications
+#[tauri::command]
+pub async fn get_applications(
+    state: State<'_, AppState>,
+) -> Result<Vec<shared::types::ApplicationInfo>, String> {
+    println!("[GUI] Getting applications...");
+    let client = state.ipc_client.read().await;
+    let response = client.send_request(IpcRequest::GetApplications)
+        .await
+        .map_err(|e| {
+            eprintln!("[GUI] Failed to get applications: {}", e);
+            format!("无法连接到服务。请确保 ProcessControlService 正在运行。\n错误详情: {}", e)
+        })?;
+
+    match response {
+        IpcResponse::ApplicationList { applications } => {
+            println!("[GUI] Got {} applications", applications.len());
+            Ok(applications)
+        }
+        IpcResponse::Error { error } => Err(format!("获取应用列表失败: {}", error)),
+        _ => Err("意外的响应类型".to_string()),
     }
 }
 

@@ -28,12 +28,11 @@ fn init_logging() -> anyhow::Result<()> {
     let (non_blocking_file, _guard) = tracing_appender::non_blocking(file_appender);
 
     if console_mode {
-        // Console mode: output to both console and file
+        // Console mode: use WARN level to reduce output (important messages use println!)
         tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::INFO)
-            .with_target(true)
-            .with_thread_ids(true)
-            .with_ansi(true)
+            .with_max_level(tracing::Level::WARN)
+            .with_target(false)
+            .with_ansi(false)
             .with_writer(std::io::stdout)
             .init();
 
@@ -44,9 +43,8 @@ fn init_logging() -> anyhow::Result<()> {
     } else {
         // Service mode: output to file only
         tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::INFO)
-            .with_target(true)
-            .with_thread_ids(true)
+            .with_max_level(tracing::Level::WARN)
+            .with_target(false)
             .with_writer(non_blocking_file)
             .init();
     }

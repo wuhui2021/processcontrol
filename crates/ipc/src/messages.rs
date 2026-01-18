@@ -45,8 +45,10 @@ pub enum IpcRequest {
     Authenticate { password: String },
     /// Get all processes
     GetProcesses,
-    /// Get categorized processes (for setup)
+    /// Get categorized processes (for setup) - deprecated, use GetApplications
     GetCategorizedProcesses,
+    /// Get installed applications
+    GetApplications,
     /// Get all rules
     GetRules,
     /// Add a rule
@@ -86,6 +88,8 @@ pub enum IpcResponse {
     ProcessList { processes: Vec<ProcessInfo> },
     /// Categorized process list (for setup)
     CategorizedProcessList { processes: Vec<CategorizedProcess> },
+    /// Application list
+    ApplicationList { applications: Vec<ApplicationInfo> },
     /// Rule list
     RuleList { rules: Vec<Rule> },
     /// Operation success

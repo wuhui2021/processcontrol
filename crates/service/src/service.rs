@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::RwLock;
 use tokio::task::JoinHandle;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, info, warn};
 
 /// Process Control Windows Service
 pub struct ProcessControlService {
@@ -93,54 +93,44 @@ impl ProcessControlService {
 
     /// Start the service
     pub async fn start(&self) -> anyhow::Result<()> {
-        info!("========================================");
-        info!("Starting Process Control Service");
-        info!("========================================");
+        println!("========================================");
+        println!("  进程控制服务正在启动...");
+        println!("========================================");
 
         if self.running.swap(true, Ordering::SeqCst) {
-            warn!("Service is already running");
+            println!("! 服务已在运行中");
             return Ok(());
         }
 
         // Ensure default admin user exists (async, non-blocking)
-        info!("[INIT] Checking default admin user...");
         if let Err(e) = Self::ensure_default_user(&self.auth_service).await {
-            warn!("Failed to create default user: {}", e);
-        } else {
-            info!("[INIT] Default admin user check completed");
+            eprintln!("! 创建默认用户失败: {}", e);
         }
 
         // Load initial rules from database
-        info!("[INIT] Loading rules from database...");
         self.load_rules().await?;
-        info!("[INIT] Rules loaded successfully");
 
         // Start IPC server
-        info!("[INIT] Starting IPC server on pipe: {}", self.config.service.ipc_pipe_name);
         self.ipc_server.start().await?;
-        info!("[INIT] IPC server started - waiting for client connections");
 
         // Start process monitoring
-        info!("[INIT] Starting process monitoring (interval: {}ms)", self.config.service.check_interval_ms);
         self.start_process_monitoring().await?;
-        info!("[INIT] Process monitoring started");
 
         // Start periodic tasks
-        info!("[INIT] Starting periodic maintenance tasks...");
         self.start_periodic_tasks().await?;
-        info!("[INIT] Periodic tasks started");
 
-        info!("========================================");
-        info!("Process Control Service is RUNNING");
-        info!("========================================");
+        println!("========================================");
+        println!("  服务已启动 - 等待客户端连接");
+        println!("  管道: {}", self.config.service.ipc_pipe_name);
+        println!("========================================");
         Ok(())
     }
 
     /// Stop the service
     pub async fn stop(&self) -> anyhow::Result<()> {
-        info!("========================================");
-        info!("Stopping Process Control Service");
-        info!("========================================");
+        println!("========================================");
+        println!("  正在停止进程控制服务...");
+        println!("========================================");
 
         // Signal all tasks to stop
         self.running.store(false, Ordering::SeqCst);
@@ -149,23 +139,20 @@ impl ProcessControlService {
         let mut task = self.monitoring_task.write().await;
         if let Some(handle) = task.take() {
             handle.abort();
-            info!("[STOP] Process monitoring task aborted");
         }
 
         // Abort cleanup task
         let mut task = self.cleanup_task.write().await;
         if let Some(handle) = task.take() {
             handle.abort();
-            info!("[STOP] Cleanup task aborted");
         }
 
         // Stop IPC server
         self.ipc_server.stop().await;
-        info!("[STOP] IPC server stopped");
 
-        info!("========================================");
-        info!("Process Control Service STOPPED");
-        info!("========================================");
+        println!("========================================");
+        println!("  服务已停止");
+        println!("========================================");
         Ok(())
     }
 
@@ -233,7 +220,6 @@ impl ProcessControlService {
         let check_interval = std::time::Duration::from_millis(self.config.service.check_interval_ms);
 
         let handle = tokio::spawn(async move {
-            info!("[MONITOR] Process monitoring loop started");
             let mut iteration = 0u64;
 
             while running.load(Ordering::SeqCst) {
@@ -242,53 +228,31 @@ impl ProcessControlService {
                 // Enumerate processes
                 match monitor.write().await.enumerate_processes() {
                     Ok(processes) => {
-                        info!("[MONITOR] Iteration #{}: Found {} active processes (filtered)", iteration, processes.len());
-
                         let mut blocked_count = 0;
-                        let mut allowed_count = 0;
-                        let mut limited_count = 0;
 
                         for process in &processes {
                             // Check access control
                             match controller.read().await.check_access(process.pid).await {
                                 Ok(decision) => {
                                     match &decision {
-                                        pc_core::rule::AccessDecision::Allow => {
-                                            allowed_count += 1;
-                                        }
                                         pc_core::rule::AccessDecision::Block { reason } => {
-                                            info!("[MONITOR] Blocking PID {} ({}): {}", process.pid, process.name, reason);
+                                            println!("[监控] 阻止进程: {} (PID: {}) - {}", process.name, process.pid, reason);
                                             blocked_count += 1;
                                         }
-                                        pc_core::rule::AccessDecision::Limit { .. } => {
-                                            limited_count += 1;
-                                        }
+                                        _ => {}
                                     }
 
-                                    if let Err(e) = controller.read().await.enforce_decision(process.pid, &decision).await {
-                                        error!("[MONITOR] Failed to enforce decision for PID {}: {}", process.pid, e);
-                                    }
+                                    let _ = controller.read().await.enforce_decision(process.pid, &decision).await;
                                 }
-                                Err(e) => {
-                                    debug!("[MONITOR] Skip PID {} ({}): {}", process.pid, process.name, e);
-                                }
+                                _ => {}
                             }
                         }
-
-                        if blocked_count > 0 || limited_count > 0 {
-                            info!("[MONITOR] Summary: {} allowed, {} blocked, {} limited",
-                                allowed_count, blocked_count, limited_count);
-                        }
                     }
-                    Err(e) => {
-                        error!("[MONITOR] Failed to enumerate processes: {}", e);
-                    }
+                    Err(_) => {}
                 }
 
                 tokio::time::sleep(check_interval).await;
             }
-
-            info!("[MONITOR] Process monitoring loop stopped after {} iterations", iteration);
         });
 
         // Store the join handle for later cancellation

@@ -34,31 +34,26 @@ impl ProcessMonitor {
         }
     }
 
-    /// Enumerate all running processes
+    /// Enumerate all running processes (optimized for GUI display)
     pub fn enumerate_processes(&mut self) -> CoreResult<Vec<ProcessInfo>> {
         let mut processes = Vec::new();
-        let mut filtered_count = 0;
 
         #[cfg(windows)]
         {
             use sysinfo::System;
+            use sysinfo::ProcessRefreshKind;
 
-            let mut sys = System::new_all();
-            sys.refresh_all();
-
-            info!("[MONITOR] Starting process enumeration...");
+            let mut sys = System::new();
+            // Use minimal refresh - only process names and PIDs
+            let refresh_kind = ProcessRefreshKind::new();
+            sys.refresh_processes_specifics(refresh_kind);
 
             for (pid, process) in sys.processes() {
                 let name = process.name().to_string();
                 let executable_path = process.exe().map(PathBuf::from);
-                // Convert u64 timestamp to DateTime
                 let start_time = Utc.timestamp_opt(process.start_time() as i64, 0)
                     .single()
                     .unwrap_or_else(|| Utc::now());
-                let cmd = process.cmd().join(" ");
-
-                // Check if this process should be filtered BEFORE creating ProcessInfo
-                let should_filter = self.classifier.should_filter_process(&name, executable_path.as_ref());
 
                 let info = ProcessInfo {
                     pid: pid.as_u32(),
@@ -67,35 +62,28 @@ impl ProcessMonitor {
                     executable_path,
                     start_time,
                     user: None,
-                    command_line: Some(cmd),
-                    working_directory: process.cwd().map(PathBuf::from),
+                    command_line: None,
+                    working_directory: None,
                     is_system: Self::is_system_process(&name),
                 };
 
-                if should_filter {
-                    filtered_count += 1;
-                    debug!("[MONITOR] Filtered process: {} (PID: {})", name, pid);
-                } else {
-                    processes.push(info.clone());
-                    debug!("[MONITOR] Added process: {} (PID: {})", name, pid);
-                }
+                self.known_processes.insert(pid.as_u32(), info.clone());
 
-                self.known_processes.insert(pid.as_u32(), info);
+                // Don't filter here - let the caller filter
+                processes.push(info);
             }
 
-            info!("[MONITOR] Enumeration complete: {} processes added, {} filtered out",
-                processes.len(), filtered_count);
+            debug!("[MONITOR] 扫描完成: {} 个进程", processes.len());
         }
 
         #[cfg(not(windows))]
         {
-            // For non-Windows platforms, use basic process enumeration
             use sysinfo::System;
+            use sysinfo::ProcessRefreshKind;
 
-            let mut sys = System::new_all();
-            sys.refresh_all();
-
-            info!("[MONITOR] Starting process enumeration...");
+            let mut sys = System::new();
+            let refresh_kind = ProcessRefreshKind::new();
+            sys.refresh_processes_specifics(refresh_kind);
 
             for (pid, process) in sys.processes() {
                 let name = process.name().to_string();
@@ -104,9 +92,6 @@ impl ProcessMonitor {
                     .single()
                     .unwrap_or_else(|| Utc::now());
 
-                // Check if this process should be filtered BEFORE creating ProcessInfo
-                let should_filter = self.classifier.should_filter_process(&name, executable_path.as_ref());
-
                 let info = ProcessInfo {
                     pid: pid.as_u32(),
                     parent_pid: process.parent().map(|p| p.as_u32()),
@@ -114,23 +99,16 @@ impl ProcessMonitor {
                     executable_path,
                     start_time,
                     user: None,
-                    command_line: Some(process.cmd().join(" ")),
-                    working_directory: process.cwd().map(PathBuf::from),
+                    command_line: None,
+                    working_directory: None,
                     is_system: Self::is_system_process(&name),
                 };
 
-                if should_filter {
-                    filtered_count += 1;
-                    debug!("[MONITOR] Filtered process: {} (PID: {})", name, pid);
-                } else {
-                    processes.push(info.clone());
-                }
-
-                self.known_processes.insert(pid.as_u32(), info);
+                self.known_processes.insert(pid.as_u32(), info.clone());
+                processes.push(info);
             }
 
-            info!("[MONITOR] Enumeration complete: {} processes added, {} filtered out",
-                processes.len(), filtered_count);
+            debug!("[MONITOR] 扫描完成: {} 个进程", processes.len());
         }
 
         Ok(processes)

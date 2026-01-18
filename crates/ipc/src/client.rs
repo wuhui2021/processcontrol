@@ -3,7 +3,7 @@
 use super::messages::*;
 use shared::types::Rule;
 use std::fmt;
-use tracing::{debug, warn, error, info};
+// Removed unused imports
 
 /// Maximum response size to prevent memory exhaustion (10MB)
 const MAX_RESPONSE_SIZE: usize = 10 * 1024 * 1024;
@@ -19,7 +19,7 @@ impl IpcClient {
     pub fn new(pipe_name: String) -> Self {
         Self {
             pipe_name,
-            timeout: std::time::Duration::from_secs(30),
+            timeout: std::time::Duration::from_secs(90),  // Increased for process enumeration
         }
     }
 
@@ -31,9 +31,6 @@ impl IpcClient {
 
     /// Send a request and wait for response
     pub async fn send_request(&self, request: IpcRequest) -> Result<IpcResponse, IpcClientError> {
-        info!("[IPC-CLIENT] Sending request to pipe '{}'", self.pipe_name);
-        debug!("[IPC-CLIENT] Request type: {:?}", std::mem::discriminant(&request));
-
         #[cfg(windows)]
         {
             self.send_request_windows(request).await
@@ -87,7 +84,6 @@ impl IpcClient {
 
         match response_message.payload {
             IpcPayload::Response(response) => {
-                debug!("Received IPC response");
                 Ok(response)
             }
             IpcPayload::Request(_) => {
@@ -104,30 +100,20 @@ impl IpcClient {
         let mut attempts = 0;
         let max_attempts = 10;
 
-        info!("[IPC-CLIENT] Attempting to connect to pipe '{}' (max {} attempts)",
-            self.pipe_name, max_attempts);
-
         loop {
             match tokio::net::windows::named_pipe::ClientOptions::new().open(&self.pipe_name) {
                 Ok(client) => {
-                    info!("[IPC-CLIENT] Successfully connected to pipe '{}' (attempt {})",
-                        self.pipe_name, attempts + 1);
                     return Ok(client);
                 }
                 Err(e) if attempts < max_attempts => {
                     attempts += 1;
-                    warn!("[IPC-CLIENT] Connection attempt {}/{} failed: {}",
-                        attempts, max_attempts, e);
                     // Progressive backoff: 100ms, 200ms, 300ms...
                     let delay = std::time::Duration::from_millis(100 * attempts as u64);
-                    debug!("[IPC-CLIENT] Waiting {:?} before retry...", delay);
                     tokio::time::sleep(delay).await;
                 }
                 Err(e) => {
-                    error!("[IPC-CLIENT] All connection attempts failed. Last error: {}", e);
-                    error!("[IPC-CLIENT] Please ensure ProcessControlService is running and accessible");
                     return Err(IpcClientError::ConnectionFailed(
-                        format!("Service not available. Please ensure ProcessControlService is running.\nLast error: {}", e)
+                        format!("无法连接到服务。请确保 ProcessControlService 正在运行。\n错误: {}", e)
                     ));
                 }
             }
